@@ -1,0 +1,29 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Runtime Data, Tokens, Caches & Logs
+data/
+*.log
+
+# Python Bytecode & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Internal Dev Notes & Scratch Scripts
+implementation_plan_*.md
+walkthrough*.md
+Commands.txt
+diag_check.py
+verify_65pct_math.py
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

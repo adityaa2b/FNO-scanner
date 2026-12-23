@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live NSE Scanner Dashboard</title>
+<meta name="description" content="Real-time institutional stock scanner dashboard — F&O and Swing signals via Zerodha WebSocket">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+--bg-primary:#0a0a14;--bg-card:#12121e;--bg-card-hover:#1a1a2e;
+--border:#1e1e36;--text-primary:#e8eaed;--text-secondary:#8b97a8;
+--text-muted:#5a6577;--accent-green:#00d4aa;--accent-red:#ef4444;
+--accent-blue:#4facfe;--accent-purple:#a855f7;--accent-orange:#f59e0b;
+--accent-cyan:#22d3ee;--glass:rgba(255,255,255,0.03);
+}
+body{font-family:'Inter',sans-serif;background:var(--bg-primary);color:var(--text-primary);min-height:100vh;overflow-x:hidden}
+.bg-grid{position:fixed;inset:0;background-image:radial-gradient(circle at 1px 1px,rgba(255,255,255,0.03) 1px,transparent 0);background-size:40px 40px;z-index:0;pointer-events:none}
+.container{max-width:1400px;margin:0 auto;padding:20px;position:relative;z-index:1}
+
+/* Header */
+.header{display:flex;align-items:center;justify-content:space-between;padding:20px 24px;background:var(--bg-card);border:1px solid var(--border);border-radius:16px;margin-bottom:20px;backdrop-filter:blur(20px)}
+.header-left{display:flex;align-items:center;gap:16px}
+.logo{font-size:28px;font-weight:800;background:linear-gradient(135deg,var(--accent-blue),var(--accent-purple));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.status-badge{display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px}
+.status-badge.connected{background:rgba(0,212,170,0.1);color:var(--accent-green);border:1px solid rgba(0,212,170,0.2)}
+.status-badge.bootstrapping{background:rgba(245,158,11,0.1);color:var(--accent-orange);border:1px solid rgba(245,158,11,0.2)}
+.status-badge.disconnected{background:rgba(239,68,68,0.1);color:var(--accent-red);border:1px solid rgba(239,68,68,0.2)}
+
+/* Exit/Reverse Alert Cards */
+.alert-card{background:var(--bg-card);border-radius:14px;padding:20px 24px;position:relative;overflow:hidden;animation:alertPulse 0.6s ease-out}
+.alert-card.exit{border:2px solid rgba(239,68,68,0.5);box-shadow:0 0 30px rgba(239,68,68,0.1)}
+.alert-card.exit::before{content:'';position:absolute;left:0;top:0;bottom:0;width:5px;background:linear-gradient(180deg,#ef4444,#f97316);border-radius:4px 0 0 4px}
+@keyframes alertPulse{0%{opacity:0;transform:scale(0.97)}50%{transform:scale(1.01)}100%{opacity:1;transform:scale(1)}}
+.reversed-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:6px;font-size:10px;font-weight:700;background:rgba(168,85,247,0.15);color:#a855f7;border:1px solid rgba(168,85,247,0.3);text-transform:uppercase;letter-spacing:0.5px}
+.exited-chip{background:rgba(239,68,68,0.2);color:#ef4444;border-color:rgba(239,68,68,0.3)}
+.status-dot{width:8px;height:8px;border-radius:50%;animation:pulse 2s infinite}
+.connected .status-dot{background:var(--accent-green)}
+.bootstrapping .status-dot{background:var(--accent-orange)}
+.disconnected .status-dot{background:var(--accent-red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+.header-time{color:var(--text-muted);font-family:'JetBrains Mono',monospace;font-size:13px}
+
+/* Stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:20px}
+.stat-card{background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:20px;text-align:center;transition:all 0.3s}
+.stat-card:hover{border-color:var(--accent-blue);transform:translateY(-2px)}
+.stat-value{font-size:36px;font-weight:800;margin-bottom:4px}
+.stat-label{font-size:12px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px}
+.stat-fno .stat-value{color:var(--accent-blue)}
+.stat-swing .stat-value{color:var(--accent-purple)}
+.stat-total .stat-value{color:var(--accent-green)}
+.stat-instruments .stat-value{color:var(--accent-orange)}
+
+/* Tabs */
+.tabs{display:flex;gap:8px;margin-bottom:20px;background:var(--bg-card);padding:6px;border-radius:12px;border:1px solid var(--border);width:fit-content}
+.tab{padding:10px 20px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;transition:all 0.2s;color:var(--text-muted);border:none;background:none}
+.tab:hover{color:var(--text-primary)}
+.tab.active{background:linear-gradient(135deg,var(--accent-blue),var(--accent-purple));color:white}
+
+/* Search */
+.search-container{position:relative;}
+.search-input{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:10px 16px 10px 40px;color:var(--text-primary);font-size:13px;width:250px;transition:all 0.2s;font-family:inherit;}
+.search-input:focus{border-color:var(--accent-blue);outline:none;background:rgba(255,255,255,0.02);}
+.search-icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:0.5;font-size:14px;}
+
+/* Signal Cards */
+.signals-grid{display:flex;flex-direction:column;gap:12px}
+.signal-card{background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:20px 24px;transition:all 0.3s;animation:slideIn 0.4s ease-out;position:relative;overflow:hidden}
+.signal-card:hover{border-color:var(--accent-blue);background:var(--bg-card-hover)}
+.signal-card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:4px 0 0 4px}
+.signal-card.buy::before{background:var(--accent-green)}
+.signal-card.sell::before{background:var(--accent-red)}
+@keyframes slideIn{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+
+.signal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.signal-left{display:flex;align-items:center;gap:12px}
+.signal-badge{padding:4px 12px;border-radius:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px}
+.signal-badge.buy{background:rgba(0,212,170,0.15);color:var(--accent-green);border:1px solid rgba(0,212,170,0.3)}
+.signal-badge.sell{background:rgba(239,68,68,0.15);color:var(--accent-red);border:1px solid rgba(239,68,68,0.3)}
+.signal-stock{font-size:20px;font-weight:700}
+.signal-scanner{font-size:11px;padding:3px 10px;border-radius:4px;font-weight:600}
+.signal-scanner.fno{background:rgba(79,172,254,0.1);color:var(--accent-blue)}
+.signal-scanner.swing{background:rgba(168,85,247,0.1);color:var(--accent-purple)}
+.signal-score{display:flex;flex-direction:column;align-items:center}
+.score-value{font-size:28px;font-weight:800;font-family:'JetBrains Mono',monospace}
+.score-label{font-size:10px;color:var(--text-muted);text-transform:uppercase}
+
+.signal-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.signal-field{display:flex;flex-direction:column;gap:2px}
+.field-label{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px}
+.field-value{font-size:14px;font-weight:600;font-family:'JetBrains Mono',monospace}
+.field-value.green{color:var(--accent-green)}
+.field-value.red{color:var(--accent-red)}
+.field-value.blue{color:var(--accent-blue)}
+
+.signal-footer{display:flex;gap:12px;margin-top:14px;flex-wrap:wrap}
+.indicator-chip{padding:4px 10px;background:var(--glass);border:1px solid var(--border);border-radius:6px;font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--text-secondary)}
+
+/* Empty State */
+.empty-state{text-align:center;padding:80px 20px;color:var(--text-muted)}
+.empty-icon{font-size:64px;margin-bottom:16px;opacity:0.3}
+.empty-title{font-size:20px;font-weight:600;margin-bottom:8px;color:var(--text-secondary)}
+.empty-sub{font-size:14px}
+.pulse-ring{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--accent-green);margin-right:8px;animation:pulse 1.5s infinite}
+
+/* Sound toggle */
+.sound-toggle{display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:var(--glass);font-size:12px;color:var(--text-secondary);transition:all 0.2s}
+.sound-toggle:hover{border-color:var(--accent-blue)}
+.sound-toggle.active{border-color:var(--accent-green);color:var(--accent-green)}
+
+@media(max-width:768px){
+.header{flex-direction:column;gap:12px}
+.stats{grid-template-columns:repeat(2,1fr)}
+.signal-body{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="container">
+  <div class="header">
+    <div class="header-left">
+      <div class="logo">Live Scanner</div>
+      <div id="statusBadge" class="status-badge disconnected">
+        <div class="status-dot"></div>
+        <span id="statusText">Connecting...</span>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px">
+      <button id="soundBtn" class="sound-toggle" onclick="toggleSound()">🔔 Sound</button>
+      <div id="clock" class="header-time"></div>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card stat-fno"><div class="stat-value" id="fnoCount">0</div><div class="stat-label">F&O Signals</div></div>
+    <div class="stat-card stat-swing"><div class="stat-value" id="swingCount">0</div><div class="stat-label">Swing Signals</div></div>
+    <div class="stat-card stat-total"><div class="stat-value" id="totalCount">0</div><div class="stat-label">Total Signals</div></div>
+    <div class="stat-card stat-instruments"><div class="stat-value" id="instrCount">—</div><div class="stat-label">Instruments</div></div>
+  </div>
+
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:16px;">
+    <div class="tabs" style="margin-bottom:0;">
+      <button class="tab active" onclick="filterSignals('all',this)">All Signals</button>
+      <button class="tab" onclick="filterSignals('FNO',this)">F&O Intraday</button>
+      <button class="tab" onclick="filterSignals('Swing',this)">Short Swing</button>
+    </div>
+    <div class="search-container">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="searchInput" class="search-input" placeholder="Search by stock name..." onkeyup="handleSearch()">
+    </div>
+  </div>
+
+  <div id="signalsContainer" class="signals-grid">
+    <div class="empty-state">
+      <div class="empty-icon">📡</div>
+      <div class="empty-title"><span class="pulse-ring"></span>Waiting for signals...</div>
+      <div class="empty-sub">The scanner is monitoring stocks. Signals will appear here in real-time.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const WS_URL = 'ws://127.0.0.1:8765';
+let ws = null;
+let signals = [];
+let currentFilter = 'all';
+let searchQuery = '';
+
+function isFno(s) {
+  return s.Scanner === 'F&O' || s.Scanner === 'FNO';
+}
+
+function isSwing(s) {
+  return s.Scanner === 'Swing';
+}
+
+function handleSearch() {
+  searchQuery = document.getElementById('searchInput').value.toLowerCase().trim();
+  renderSignals();
+}
+
+let soundEnabled = false;
+let reconnectDelay = 1000;
+let currentState = 'disconnected';
+
+function connect() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    reconnectDelay = 1000;
+    setBadge(true);
+  };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'history') {
+      signals = msg.data || [];
+      renderSignals();
+      updateStats();
+    } else if (msg.type === 'signal') {
+      // Replace old signal entry with new signal entry
+      signals = signals.filter(s => s.Stock !== msg.data.Stock);
+      signals.unshift(msg.data);
+      renderSignals();
+      updateStats();
+      if (soundEnabled) playBeep();
+    } else if (msg.type === 'exit') {
+      // Remove exited suggestion completely
+      const d = msg.data;
+      signals = signals.filter(s => s.Stock !== d.Stock);
+      renderSignals();
+      updateStats();
+    } else if (msg.type === 'reverse') {
+      // Remove old suggestion and add new suggestion if provided
+      const d = msg.data;
+      signals = signals.filter(s => s.Stock !== (d.Stock || (d.new && d.new.Stock)));
+      if (d.new) signals.unshift(d.new);
+      renderSignals();
+      updateStats();
+      if (soundEnabled) playBeep();
+    } else if (msg.type === 'status') {
+      const d = msg.data;
+      if (d.instruments) document.getElementById('instrCount').textContent = d.instruments;
+      if (d.state === 'stopped') setBadge(false, 'Market Closed');
+      if (d.state === 'bootstrapping') setBadge('bootstrapping', 'Bootstrapping...');
+      if (d.state === 'running') setBadge(true, 'Live');
+    }
+  };
+  ws.onclose = () => {
+    setBadge(false);
+    setTimeout(connect, Math.min(reconnectDelay *= 1.5, 10000));
+  };
+  ws.onerror = () => ws.close();
+}
+
+function setBadge(state, text) {
+  const badge = document.getElementById('statusBadge');
+  const txt = document.getElementById('statusText');
+  let cls = 'disconnected';
+  let defaultText = 'Disconnected';
+  
+  if (state === true) { 
+    cls = 'connected'; 
+    defaultText = 'Live'; 
+    currentState = 'running'; 
+  } else if (state === 'bootstrapping') { 
+    cls = 'bootstrapping'; 
+    defaultText = 'Downloading Data...'; 
+    currentState = 'bootstrapping'; 
+  } else if (state === false && text === 'Market Closed') {
+    cls = 'disconnected';
+    defaultText = 'Market Closed';
+    currentState = 'stopped';
+  } else { 
+    cls = 'disconnected';
+    defaultText = 'Disconnected';
+    currentState = 'disconnected'; 
+  }
+  
+  badge.className = 'status-badge ' + cls;
+  txt.textContent = text || defaultText;
+  renderSignals();
+}
+
+function updateStats() {
+  const fno = signals.filter(s => isFno(s)).length;
+  const swing = signals.filter(s => isSwing(s)).length;
+  document.getElementById('fnoCount').textContent = fno;
+  document.getElementById('swingCount').textContent = swing;
+  document.getElementById('totalCount').textContent = signals.length;
+}
+
+function filterSignals(filter, btn) {
+  currentFilter = filter;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderSignals();
+}
+
+function renderSignals() {
+  const container = document.getElementById('signalsContainer');
+  let filtered = currentFilter === 'all' ? signals : signals.filter(s => {
+    if (currentFilter === 'FNO' || currentFilter === 'F&O') return isFno(s);
+    if (currentFilter === 'Swing') return isSwing(s);
+    return s.Scanner === currentFilter;
+  });
+  if (searchQuery) {
+    filtered = filtered.filter(s => s.Stock.toLowerCase().includes(searchQuery));
+  }
+
+  if (!filtered.length) {
+    let title = 'Waiting for signals...';
+    let sub = 'The scanner is monitoring stocks. Signals will appear here in real-time.';
+    let icon = '📡';
+    let pulse = '<span class="pulse-ring"></span>';
+    
+    if (currentState === 'disconnected') {
+      title = 'Scanner Disconnected';
+      sub = 'Make sure the live scanner python script is running. Auto-reconnecting...';
+      icon = '🔌';
+      pulse = '';
+    } else if (currentState === 'bootstrapping') {
+      title = 'Downloading Historical Data...';
+      sub = 'The scanner is bootstrapping indicators for NSE 500 stocks. Please wait.';
+      icon = '⏳';
+    } else if (currentState === 'stopped') {
+      title = signals.length === 0 ? 'No Signals Today' : 'No Signals Found';
+      sub = signals.length === 0
+        ? 'None of the monitored stocks met the institutional confluence criteria today.'
+        : 'No signals met the confluence criteria for this specific strategy.';
+      icon = '🏁';
+      pulse = '';
+    }
+
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">${icon}</div>
+      <div class="empty-title">${pulse}${title}</div>
+      <div class="empty-sub">${sub}</div></div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.sort((a, b) => b.Score - a.Score).map(s => {
+    const isBuy = s.Signal === 'BUY';
+    const dir = isBuy ? 'buy' : 'sell';
+    const sc = isFno(s) ? 'fno' : 'swing';
+    const scannerLabel = sc === 'fno' ? 'F&O' : 'Swing';
+    return `<div class="signal-card ${dir}">
+      <div class="signal-header">
+        <div class="signal-left">
+          <span class="signal-badge ${dir}">${s.Signal}</span>
+          <span class="signal-stock">${s.Stock}</span>
+          <span class="signal-scanner ${sc}">${scannerLabel}</span>
+        </div>
+        <div class="signal-score">
+          <div class="score-value ${isBuy?'green':'red'}">${s.Score}</div>
+          <div class="score-label">Score</div>
+        </div>
+      </div>
+      <div class="signal-body">
+        <div class="signal-field"><div class="field-label">CMP</div><div class="field-value">₹${num(s.CMP)}</div></div>
+        <div class="signal-field"><div class="field-label">Entry</div><div class="field-value blue">₹${num(s.Entry)}</div></div>
+        <div class="signal-field"><div class="field-label">Stop Loss</div><div class="field-value red">₹${num(s.StopLoss)}</div></div>
+        <div class="signal-field"><div class="field-label">Target 1</div><div class="field-value green">₹${num(s.Target1)}</div></div>
+        <div class="signal-field"><div class="field-label">Target 2</div><div class="field-value green">₹${num(s.Target2)}</div></div>
+        <div class="signal-field"><div class="field-label">R:R</div><div class="field-value">1:${s.RiskReward}</div></div>
+        <div class="signal-field"><div class="field-label">Qty</div><div class="field-value">${s.SuggestedQty}</div></div>
+        ${s.SuggestedOption && s.SuggestedOption !== 'N/A' ? `<div class="signal-field"><div class="field-label">Option Strike</div><div class="field-value" style="color:var(--accent-purple);font-weight:700;">${s.SuggestedOption}</div></div>` : ''}
+        <div class="signal-field"><div class="field-label">Time</div><div class="field-value">${s.Timestamp}</div></div>
+      </div>
+      <div class="signal-footer">
+        <span class="indicator-chip">RSI ${s.RSI}</span>
+        <span class="indicator-chip">ADX ${s.ADX}</span>
+        <span class="indicator-chip">Vol ${s.VolRatio}x</span>
+        <span class="indicator-chip">CMF ${s.CMF}</span>
+        <span class="indicator-chip">MFI ${s.MFI}</span>
+        <span class="indicator-chip">${s.Supertrend}</span>
+        ${s.OI_Interpretation && s.OI_Interpretation !== 'N/A' ? `<span class="indicator-chip" style="background:rgba(255,193,7,0.15);color:#ffc107;border-color:rgba(255,193,7,0.3)">OI: ${s.OI_Interpretation}</span>` : ''}
+        ${s.IV ? `<span class="indicator-chip">IV ${(s.IV*100).toFixed(1)}%</span>` : ''}
+        ${s.PCR ? `<span class="indicator-chip">PCR ${s.PCR}</span>` : ''}
+        ${s.MaxPain ? `<span class="indicator-chip">MaxPain ₹${num(s.MaxPain)}</span>` : ''}
+        ${s.PutOIWall && s.CallOIWall ? `<span class="indicator-chip" style="background:rgba(79,172,254,0.1);color:var(--accent-cyan);border-color:rgba(79,172,254,0.2)">OI Walls: ₹${num(s.PutOIWall)}—₹${num(s.CallOIWall)}</span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function num(v) { return v ? v.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) : '—'; }
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  const btn = document.getElementById('soundBtn');
+  btn.className = 'sound-toggle' + (soundEnabled ? ' active' : '');
+  btn.textContent = soundEnabled ? '🔔 Sound ON' : '🔕 Sound OFF';
+}
+
+function playBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.frequency.value = 880; osc.type = 'sine';
+    gain.gain.value = 0.3;
+    osc.start(); osc.stop(ctx.currentTime + 0.15);
+  } catch(e) {}
+}
+
+function playAlertSound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // Urgent double-beep pattern
+    for (let i = 0; i < 2; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.frequency.value = 660; osc.type = 'square';
+      gain.gain.value = 0.4;
+      osc.start(ctx.currentTime + i * 0.25);
+      osc.stop(ctx.currentTime + i * 0.25 + 0.12);
+    }
+  } catch(e) {}
+}
+
+function updateClock() {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-IN', {hour12:false});
+}
+
+setInterval(updateClock, 1000);
+updateClock();
+connect();
+</script>
+</body>
+</html>
